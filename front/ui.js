@@ -3,7 +3,7 @@ export function element(tag, attrs, ...children) {
   for (const [name, value] of Object.entries(attrs)) {
     if (value !== undefined && value !== false) item.setAttribute(name, value === true ? '' : value);
   }
-  item.append(...children);
+  item.append(...children.filter(Boolean));
   return item;
 }
 
@@ -17,6 +17,8 @@ export function button(text, handler, options = {}) {
   control.addEventListener('click', handler);
   return control;
 }
+
+export const figure = (...children) => element('figure', {}, ...children);
 
 export function form(submit, ...children) {
   const panel = element('form', {}, ...children);
@@ -33,11 +35,3 @@ export function form(submit, ...children) {
   return panel;
 }
 
-export function photo(url, large = false) {
-  const picture = element('img', {src: url, width: large ? 560 : 160, height: large ? 364 : 104,
-    alt: '合成的明信片图样', decoding: 'async'});
-  picture.addEventListener('error', () => {
-    picture.replaceWith(p('图样暂不可用，仍可阅读展签。', {class: 'note'}));
-  });
-  return picture;
-}

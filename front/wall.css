@@ -29,6 +29,19 @@ button:disabled {cursor: default; border-color: var(--line); background: #e9dfd1
 :focus-visible {outline: 3px solid #356052; outline-offset: 2px;}
 .note {color: #61564a;}
 .frame img {display: block; width: 100%; height: auto; aspect-ratio: 20/13; background: #ede2cb; border-radius: .25rem; margin-bottom: .4rem;}
+/* 图样位始终占据固定比例：述要降级与原图共用同一尺寸，避免版面跳动。 */
+.art {position: relative; width: 100%; aspect-ratio: 20/13; margin-bottom: .4rem; border-radius: .25rem;
+  background: #ede2cb; overflow: hidden;}
+.art img {width: 100%; height: 100%; object-fit: cover; margin: 0; border-radius: 0;}
+.art-summary {display: flex; flex-direction: column; justify-content: center; gap: .2rem; height: 100%;
+  padding: .5rem .65rem; background: repeating-linear-gradient(135deg, #efe4cd 0 8px, #eadcc0 8px 16px);
+  color: #4a3d31; overflow: hidden;}
+.art-summary p {font-size: .82rem; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical; overflow: hidden;}
+.art-summary .art-label {font-size: .68rem; letter-spacing: .12em; color: #83644a; text-transform: none;}
+.art-summary .controls {margin: 0;}
+.art.large .art-summary p {font-size: .95rem; -webkit-line-clamp: 5;}
+button.small {min-height: 2rem; font-size: .78rem; padding: .15rem .5rem;}
 .cover {max-width: 35rem; margin-top: .65rem;}
 .cover figure {margin-block: .65rem;}
 fieldset {min-width: 0; margin-block: .6rem; border: 1px solid var(--line);}

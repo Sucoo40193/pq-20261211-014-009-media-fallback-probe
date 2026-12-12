@@ -7,7 +7,7 @@ export class RequestFailure extends Error {
   }
 }
 
-export async function request(address, options) {
+export async function request(address, options = {}) {
   const response = await fetch('/api/' + address, options);
   const data = await response.json();
   if (!response.ok) throw new RequestFailure(response, data);

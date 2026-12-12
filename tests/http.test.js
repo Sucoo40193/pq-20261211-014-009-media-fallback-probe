@@ -211,3 +211,51 @@ test('unknown resource forms and invalid user-supplied scopes stay within their 
   assert.equal(invalidStory.status, 422);
   assert.equal((await getJson('/api/draft')).data.revision, 0);
 });
+
+test('image cards need a sealed summary, and a degraded media channel never rewrites a signed edition', async t => {
+  const {post, get, getJson, ledger} = await api(t);
+  // 内置图文馆藏带默认述要；纯文字卡没有。
+  const tray = (await getJson('/api/draft/stands')).data;
+  assert.match(tray.entries.find(row => row.id === 'north-gate').summary, /看台/u);
+  assert.equal(tray.entries.find(row => row.id === 'chalk').summary, null);
+  // 图文入展必须带有效述要；述要不能为空，且只能改有图文许可的卡。
+  assert.equal((await post('summary', {revision: 0, id: 'north-gate', summary: '  '})).content.code, 'bad_input');
+  assert.equal((await post('summary', {revision: 0, id: 'chalk', summary: '给纯文字卡加述要'})).content.code,
+    'permission');
+  const revised = await post('summary', {revision: 0, id: 'steps', summary: '雨停后台阶泛着光，通向看台。'});
+  assert.equal(revised.status, 201);
+  assert.equal((await post('layout', {revision: 1, area: section,
+    picks: [imageCard, {id: 'steps', mode: 'image'}, textCard]})).status, 201);
+  const signed = await post('publish', {revision: 2, name: '述要刊'});
+  assert.equal(signed.status, 201);
+  const snapshot = ledger.volume(2);
+  assert.equal(snapshot.sections[0].cards[1].summary, '雨停后台阶泛着光，通向看台。');
+  const publicSection = (await getJson('/api/volumes/2/stands')).data;
+  assert.equal(publicSection.cards.find(row => row.id === 'steps').summary, '雨停后台阶泛着光，通向看台。');
+  // 签封后修订述要只影响新刊，不篡改已签展刊与下载文本。
+  await post('summary', {revision: 2, id: 'steps', summary: '后来重写的述要。'});
+  assert.equal(ledger.volume(2).sections[0].cards[1].summary, '雨停后台阶泛着光，通向看台。');
+  const printed = await get('/api/volumes/2.txt').then(response => response.text());
+  assert.match(printed, /图样述要 · 雨停后台阶泛着光，通向看台。/u);
+  assert.match(printed, /展签形式 · 图文/u);
+  // 媒体降级只影响图样通道，账本与探活语义保持稳定。
+  ledger.setMediaDegraded(true);
+  const down = await getJson('/api/art/' + artKey('steps') + '/tile.png');
+  assert.equal(down.status, 503);
+  assert.equal(down.data.code, 'media_degraded');
+  const probe = await getJson('/api/art/probe?volume=2&section=stands&id=steps');
+  assert.equal(probe.status, 503);
+  ledger.setMediaDegraded(false);
+  const restored = await getJson('/api/art/probe?volume=2&section=stands&id=steps');
+  assert.equal(restored.status, 200);
+  assert.equal(restored.data.media, 'ok');
+  assert.match(restored.data.artwork, /detail\.png$/u);
+  const textProbe = await getJson('/api/art/probe?volume=2&section=stands&id=chalk');
+  assert.equal(textProbe.data.code, 'not_image');
+  const foreign = await getJson('/api/art/probe?volume=1&section=stands&id=steps');
+  assert.equal(foreign.status, 404);
+  assert.equal((await getJson('/api/volumes/2/stands')).data.media, 'ok');
+  assert.equal((await get('/api/art/' + artKey('steps') + '/tile.png')).status, 200);
+  const chineseText = await get('/api/volumes/2.txt').then(response => response.text());
+  assert.match(chineseText, /展签形式 · 图文/u);
+});

@@ -4,11 +4,11 @@ import {artKey} from '../archives/art.js';
 import {collect} from '../curation/contribute.js';
 import {listIntake, inspectIntake} from '../curation/register.js';
 import {contrast, readiness} from '../curation/preview.js';
-import {arrange, known, release, listOf, requireRule, canFetchArtwork} from '../curation/rules.js';
+import {arrange, known, release, listOf, requireRule, canFetchArtwork, reviseSummary, summaryOf, hasSummary} from '../curation/rules.js';
 
 const decode = row => row === undefined ? null : JSON.parse(row.value);
 const setup = Object.fromEntries(areas.map(section => [section.id, []]));
-const first = {revision: 0, slots: setup};
+const first = {revision: 0, slots: setup, summaries: {}};
 const examplesById = new Map(examples.map(item => [item.id, {...item, artwork: artKey(item.id)}]));
 
 function canonical(value) {
@@ -18,6 +18,7 @@ function canonical(value) {
 }
 
 export function editions(path, clock = () => new Date()) {
+  let mediaDown = process.env.WALL_MEDIA === 'degraded';
   const db = new DatabaseSync(path);
   db.exec(`
     PRAGMA journal_mode=WAL;
@@ -52,6 +53,7 @@ export function editions(path, clock = () => new Date()) {
       revision: 0,
       slots: {stands: [{id: 'north-gate', mode: 'image'}], loop: [{id: 'rounds', mode: 'image'}],
         lights: [{id: 'dusk', mode: 'image'}]},
+      summaries: {},
     };
     const seed = release(state, examplesById, '初刊 · 走进体育场', 1, '2026-12-11T00:00:00.000Z');
     insert.run(1, seed.from, JSON.stringify(seed));
@@ -76,7 +78,11 @@ export function editions(path, clock = () => new Date()) {
   function catalogue(id) {
     known(id);
     const state = draft();
-    const items = [...allPosts().values()].filter(item => item.area === id).map(abstract);
+    const items = [...allPosts().values()].filter(item => item.area === id).map(post => {
+      const summary = summaryOf(post, state);
+      return {...abstract(post), summary,
+        imageReady: Boolean(post.artwork && summary && hasSummary(post, state))};
+    });
     return {id, entries: items, picks: state.slots[id], revision: state.revision};
   }
 
@@ -116,6 +122,9 @@ export function editions(path, clock = () => new Date()) {
       if (action === 'layout') {
         next = arrange(state, posts, input.area, input.picks);
         stage.run(JSON.stringify(next));
+      } else if (action === 'summary') {
+        next = reviseSummary(state, posts, input.id, input.summary);
+        stage.run(JSON.stringify(next));
       } else if (action === 'contribute') {
         letter = collect(input, clock().toISOString());
         receive.run(letter.id, letter.area, JSON.stringify(letter));
@@ -144,6 +153,8 @@ export function editions(path, clock = () => new Date()) {
   }
 
   return {draft, catalogue, volume, bibliography, artwork, proof, commit,
+    mediaDegraded: () => mediaDown,
+    setMediaDegraded: value => { mediaDown = Boolean(value); },
     intake: query => listIntake(allPosts(), draft(), query),
     letter: (area, key) => inspectIntake(allPosts(), draft(), area, key),
     close: () => db.close()};

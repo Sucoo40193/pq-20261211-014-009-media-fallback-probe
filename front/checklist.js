@@ -12,7 +12,9 @@ function compared(data) {
     const before = row.was === null ? '' : ' · 原第 ' + row.was + ' 位';
     list.append(element('li', {},
       heading(3, row.title), p('第 ' + row.order + ' 位' + before + ' · ' + statusText[row.change]),
-      p(row.nickname + (row.mode === 'text' ? ' · 刊载文字' : ' · 刊载图文'), {class: 'note'})));
+      p(row.nickname + (row.mode === 'text' ? ' · 刊载文字' : ' · 刊载图文'), {class: 'note'}),
+      row.mode === 'image' && row.summary
+        ? p('图样述要 · ' + row.summary, {class: 'note', 'data-sealed-summary': row.id}) : null));
   }
   for (const drop of data.dropped) {
     list.append(element('li', {}, heading(3, drop.title), p('原第 ' + drop.order + ' 位 · 本稿移出',

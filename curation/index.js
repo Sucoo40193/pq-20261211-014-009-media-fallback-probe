@@ -23,7 +23,8 @@ export function indexOf(record, query) {
       tally[card.mode]++;
       if (mode !== 'all' && card.mode !== mode) continue;
       rows.push({id: card.id, title: card.title, nickname: card.nickname,
-        mode: card.mode, area: area.id, areaName: area.title, order: i + 1});
+        mode: card.mode, summary: card.mode === 'image' ? card.summary ?? null : null,
+        area: area.id, areaName: area.title, order: i + 1});
     }
   }
   return {version: record.version, name: record.name, section, mode, term, tally, rows};

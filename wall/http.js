@@ -37,7 +37,12 @@ async function payload(request) {
   return draft;
 }
 
+function mediaOf(ledger) {
+  return ledger.mediaDegraded() ? 'degraded' : 'ok';
+}
+
 function artwork(request, response, ledger, key, quality) {
+  requireRule(!ledger.mediaDegraded(), 'media_degraded', '图样通道暂时不可用', 503);
   requireRule(ledger.artwork(key), 'image_hidden', '展墙未公开这份图样', 404);
   const asset = art(key, quality);
   requireRule(asset, 'image_missing', '图样不存在', 404);
@@ -50,15 +55,30 @@ function artwork(request, response, ledger, key, quality) {
   write(response, 200, 'image/png', asset.body, {...headers, 'content-length': asset.body.length});
 }
 
+function probe(ledger, query, response) {
+  requireRule(!ledger.mediaDegraded(), 'media_degraded', '图样通道暂时不可用', 503);
+  const version = Number(query.get('volume'));
+  const section = query.get('section');
+  const id = query.get('id');
+  requireRule(Number.isSafeInteger(version) && section && id, 'bad_probe', '探活参数不完整', 422);
+  const source = publicCard(ledger.volume(version), section, id);
+  requireRule(source.mode === 'image' && source.artwork, 'not_image', '这张展签不是获准图文卡', 409);
+  return json(response, 200, {ok: true, volume: version, version, section, id, mode: source.mode,
+    artwork: source.artwork, summary: source.summary,
+    media: 'ok'});
+}
+
 function read(url, ledger, request, response) {
   const path = url.pathname;
+  if (path === '/api/art/probe') return probe(ledger, url.searchParams, response);
   if (path === '/api/intake') return json(response, 200, ledger.intake(url.searchParams));
   const letter = path.match(/^\/api\/intake\/([a-z]+)\/([a-z0-9-]+)$/u);
   if (letter) return json(response, 200, ledger.letter(letter[1], letter[2]));
   const index = path.match(/^\/api\/index\/(\d+)$/u);
   if (index) return json(response, 200, indexOf(ledger.volume(Number(index[1])), url.searchParams));
-  if (path === '/api/show') return json(response, 200, listOf(ledger.volume(null)));
-  if (path === '/api/volumes') return json(response, 200, ledger.bibliography());
+  if (path === '/api/show') return json(response, 200, {...listOf(ledger.volume(null)), media: mediaOf(ledger)});
+  if (path === '/api/volumes') return json(response, 200, ledger.bibliography().map(row =>
+    ({...row, media: mediaOf(ledger)})));
   if (path === '/api/draft') return json(response, 200, ledger.draft());
   const preview = path.match(/^\/api\/proof(?:\/([a-z]+))?$/u);
   if (preview) return json(response, 200, ledger.proof(preview[1]));
@@ -77,19 +97,19 @@ function read(url, ledger, request, response) {
   const view = path.match(/^\/api\/volumes\/(\d+)(?:\/([a-z]+)(?:\/([a-z0-9-]+))?)?$/u);
   requireRule(view && Number.isSafeInteger(Number(view[1])), 'not_found', '未找到这个展墙入口', 404);
   const record = ledger.volume(Number(view[1]));
-  if (view[3]) return json(response, 200, publicCard(record, view[2], view[3]));
-  return json(response, 200, view[2] ? publicSection(record, view[2]) : listOf(record));
+  if (view[3]) return json(response, 200, {...publicCard(record, view[2], view[3]), media: mediaOf(ledger)});
+  return json(response, 200, {...(view[2] ? publicSection(record, view[2]) : listOf(record)), media: mediaOf(ledger)});
 }
 
 export function showroom(ledger, directory) {
   return createServer(async (request, response) => {
     response.setHeader('x-content-type-options', 'nosniff');
-    response.setHeader('content-security-policy', "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+    response.setHeader('content-security-policy', "default-src 'self'; img-src 'self' data: blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
     try {
       const url = new URL(request.url, 'http://localhost');
       const path = url.pathname;
       if (request.method === 'POST') {
-        const edit = path.match(/^\/api\/draft\/(layout|publish|contribute)$/u);
+        const edit = path.match(/^\/api\/draft\/(layout|publish|contribute|summary)$/u);
         requireRule(edit, 'not_found', '没有这个办理入口', 404);
         const result = ledger.commit(edit[1], request.headers['x-edit'], await payload(request));
         return json(response, result.replay ? 200 : 201, result);

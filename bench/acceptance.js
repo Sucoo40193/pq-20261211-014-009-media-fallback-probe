@@ -23,7 +23,7 @@ async function measure(build) {
     const faults = [];
     page.on('pageerror', error => faults.push(error.message));
     const meter = await trace(context, page, origin);
-    const result = await walk(page, origin, meter);
+    const result = await walk(page, origin, meter, issue);
     assert.deepEqual(faults, []);
     const stages = phases(result.requests);
     assert.ok(!stages.entry.tile && !stages.entry.detail);
@@ -31,6 +31,17 @@ async function measure(build) {
     assert.equal(stages.detail.detail.count, 1);
     assert.ok(!stages.curate.detail && !stages.letter.detail && !stages.compare.detail);
     assert.ok(!stages.publish.detail);
+    // 降级期新开展的展段不得再发出失败的图样请求。
+    // 触发展段允许有那一次 503；降级后新开展的展段不得再发图样请求。
+    assert.equal(stages.shift?.tile?.count ?? 0, 0);
+    assert.equal(stages.shift?.detail?.count ?? 0, 0);
+    assert.equal(result.outage.failedArt, 0);
+    assert.ok(result.outage.summaryShown);
+    assert.ok(result.recovery.imageRestored);
+    assert.equal(result.stale.failed, 0);
+    // 切刊后重新查看的展段按该刊正常取图，不残留降级或串刊。
+    assert.equal(stages.stale.tile.failed, 0);
+    assert.ok(stages.outage.tile.failed >= 1);
     if (build === 'split') {
       for (const [name, phase] of [['folio', 'strip'], ['large-card', 'detail'],
         ['curator', 'curate'], ['letters', 'letter'], ['checklist', 'compare']]) {
@@ -41,7 +52,9 @@ async function measure(build) {
     assert.equal(result.final.display.viewport, result.final.display.content);
     const layout = stability(result.final.display.layout);
     assert.ok(layout <= .1);
-    return {stages, layout, decision: result.decision, runtime: result.final.values, timeline: waterfall(result.requests)};
+    return {stages, layout, decision: result.decision, runtime: result.final.values,
+      outage: result.outage, recovery: result.recovery, stale: result.stale,
+      timeline: waterfall(result.requests)};
   } finally {
     await context.close();
     await new Promise((resolve, reject) => app.close(error => error ? reject(error) : resolve()));

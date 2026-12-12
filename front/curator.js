@@ -71,6 +71,16 @@ export async function curator(host, options) {
         [selected[index], selected[other]] = [selected[other], selected[index]];
         redraw();
       }
+      function summaryEditor(item) {
+        const field = element('input', {name: 'summary', maxlength: 120, value: item.summary ?? '',
+          'data-summary-id': item.id, placeholder: '核定图样述要'});
+        const note = p(item.imageReady ? '图样述要已核定，可图文入展。' : '缺少有效的图样述要，无法按图文入展。',
+          {class: 'note', 'data-summary-state': item.imageReady ? 'ready' : 'missing'});
+        const save = button('保存述要', () => send('summary', {id: item.id, summary: field.value}),
+          {'data-save-summary': item.id, class: 'alt'});
+        return box(p('图样述要（图文入展必需）', {class: 'note'}), field, note, actions(save));
+      }
+
       function redraw() {
         selectedList.replaceChildren(...selected.map((item, index) =>
           element('li', {}, p((index + 1) + ' · ' + names.get(item.id).title + ' · ' +
@@ -84,9 +94,12 @@ export async function curator(host, options) {
           const candidates = modes.map(mode => button(mode === 'image' ? '图文入展' : '文字入展', () => {
             selected.push({id: item.id, mode});
             redraw();
-          }, {disabled: unavailable, 'data-add': item.id + '-' + mode, class: 'alt'}));
-          return box(heading(3, item.title), p(item.story), p(item.nickname + ' · ' + title(item.consent), {class: 'note'}),
-            actions(...candidates));
+          }, {disabled: unavailable || (mode === 'image' && !item.imageReady),
+            title: mode === 'image' && !item.imageReady ? '缺少有效的图样述要' : undefined,
+            'data-add': item.id + '-' + mode, class: 'alt'}));
+          const summary = item.consent === 'image' ? summaryEditor(item) : null;
+          return box(heading(3, item.title), p(item.story),
+            p(item.nickname + ' · ' + title(item.consent), {class: 'note'}), summary, actions(...candidates));
         }));
       }
       redraw();

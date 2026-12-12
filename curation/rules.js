@@ -15,6 +15,19 @@ export function requireRule(condition, code, message, status, details) {
 
 const media = {none: [], text: ['text'], image: ['text', 'image']};
 
+export const summaryLimit = 120;
+
+// 图样述要优先取工作稿里的修订值，其次取馆藏内置的核定述要。
+export function summaryOf(post, state) {
+  const revised = state?.summaries?.[post.id];
+  const chosen = typeof revised === 'string' ? revised : (post.summary ?? null);
+  return chosen?.trim() ? chosen.trim() : null;
+}
+
+export function hasSummary(post, state) {
+  return Boolean(summaryOf(post, state));
+}
+
 export function known(section) {
   const found = area(section);
   requireRule(found, 'unknown_area', '没有这个展段', 404);
@@ -34,6 +47,16 @@ export function canDisplay(post, mode) {
     media[post.consent].includes(mode) && (mode !== 'image' || post.artwork));
 }
 
+export function reviseSummary(state, posts, id, value) {
+  const post = posts.get(id);
+  requireRule(post, 'missing_letter', '找不到这张明信片', 404);
+  const clean = text(value, '图样述要', summaryLimit);
+  requireRule(post.consent === 'image' && post.artwork, 'permission', '这张明信片没有图文展示许可', 409, {id});
+  requireRule(summaryOf(post, state) !== clean, 'unchanged', '图样述要没有变化');
+  return {...state, revision: state.revision + 1,
+    summaries: {...state.summaries, [id]: clean}};
+}
+
 export function arrange(state, posts, section, picks) {
   const spec = known(section);
   requireRule(Array.isArray(picks) && picks.length <= spec.limit, 'capacity', '展段最多三张明信片');
@@ -44,6 +67,8 @@ export function arrange(state, posts, section, picks) {
     requireRule(post?.area === section, 'wrong_area', '明信片属于另一展段');
     requireRule(!selected.has(entry.id), 'duplicated_card', '同一张明信片只占一个展位');
     requireRule(canDisplay(post, entry.mode), 'permission', '投稿没有这个展示许可', 409, {id: entry.id});
+    requireRule(entry.mode !== 'image' || hasSummary(post, state), 'missing_summary',
+      '这张明信片缺少有效的图样述要', 409, {id: entry.id});
     selected.add(entry.id);
     return {id: entry.id, mode: entry.mode};
   });
@@ -59,7 +84,11 @@ export function release(state, posts, title, version, at) {
   const sections = areas.map(section => ({...section, cards: state.slots[section.id].map(pick => {
     const source = posts.get(pick.id);
     requireRule(canDisplay(source, pick.mode), 'permission', '有明信片的展示许可未确认', 409, {id: pick.id});
-    return publishedCard(source, pick.mode);
+    requireRule(pick.mode !== 'image' || hasSummary(source, state), 'missing_summary',
+      '有明信片缺少有效的图样述要', 409, {id: pick.id});
+    const card = publishedCard(source, pick.mode);
+    if (pick.mode === 'image') card.summary = summaryOf(source, state);
+    return card;
   })}));
   return {name, version, from: state.revision, at, sections};
 }
@@ -74,8 +103,9 @@ export function publicSection(record, section) {
   known(section);
   const found = record.sections.find(item => item.id === section);
   const {cards, ...overview} = found;
-  return {version: record.version, ...overview, cards: cards.map(({id, title, nickname, mode, artwork}) =>
-    ({id, title, nickname, mode, tile: artwork && '/api/art/' + artwork + '/tile.png'}))};
+  return {version: record.version, ...overview, cards: cards.map(({id, title, nickname, mode, artwork, summary}) =>
+    ({id, title, nickname, mode, summary: mode === 'image' ? summary ?? null : null,
+      tile: artwork && '/api/art/' + artwork + '/tile.png'}))};
 }
 
 export function publicCard(record, section, id) {
@@ -88,4 +118,9 @@ export function publicCard(record, section, id) {
 
 export function canFetchArtwork(record, key) {
   return record.sections.some(section => section.cards.some(card => card.artwork === key));
+}
+
+// 图文卡必须带着签封时的图样述要；缺述要的旧档按纯文字呈现。
+export function degradedCard(card) {
+  return card.mode === 'image' && !card.summary;
 }
